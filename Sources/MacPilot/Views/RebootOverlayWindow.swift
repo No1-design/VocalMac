@@ -21,7 +21,7 @@ struct RebootOverlayView: View {
                 .foregroundColor(.white)
                 .contentTransition(.numericText())
 
-            Text("Immediate reboot in progress. Say \"Abort\" or \"Cancel\" to stop.")
+            Text("Immediate system reboot in progress.")
                 .font(.subheadline.weight(.semibold))
                 .foregroundColor(.white.opacity(0.95))
                 .multilineTextAlignment(.center)
