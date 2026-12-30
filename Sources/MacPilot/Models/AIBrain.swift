@@ -2,7 +2,7 @@ import Foundation
 import AppKit
 
 enum AIBackendMode: String, CaseIterable, Identifiable {
-    case auto = "Auto (Ollama → Gemini → Web)"
+    case auto = "Auto (Ollama → Gemini)"
     case ollama = "Local Ollama"
     case gemini = "Gemini API"
     case webOnly = "Web Search Only"
@@ -102,11 +102,11 @@ final class AIBrain: ObservableObject {
                         if let geminiReply = geminiReply, !geminiReply.isEmpty {
                             completion(geminiReply)
                         } else {
-                            self.fallbackWebSearch(query: userPrompt, completion: completion)
+                            completion("Couldn't reach Ollama or Gemini API. Try \"what are my commands\" or use \"search up ...\" to search the web.")
                         }
                     }
                 } else {
-                    self.fallbackWebSearch(query: userPrompt, completion: completion)
+                    completion("Ollama isn't running and no Gemini API key is set. Try \"what are my commands\" or use \"search up ...\" to search the web.")
                 }
             }
         }
@@ -141,6 +141,8 @@ final class AIBrain: ObservableObject {
         - [ACTION:SNAP_LEFT]
         - [ACTION:SNAP_RIGHT]
         - [ACTION:MAXIMIZE]
+        - [ACTION:HOTSPOT_ON]
+        - [ACTION:HOTSPOT_OFF]
         Only emit [ACTION:...] tags when the user explicitly wants an action executed.
         """
 

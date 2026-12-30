@@ -114,7 +114,7 @@ class VoiceCommandManager: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         isSpeakingReply = false
     }
 
-    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechSynthesizer) {
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         isSpeakingReply = false
     }
 
@@ -199,12 +199,40 @@ class VoiceCommandManager: NSObject, ObservableObject, AVSpeechSynthesizerDelega
             .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "?!.,")))
     }
 
+    func requestPermissionsAndStartListening() {
+        SFSpeechRecognizer.requestAuthorization { [weak self] speechStatus in
+            guard speechStatus == .authorized else {
+                DispatchQueue.main.async {
+                    self?.errorMessage = "Speech Recognition permission denied. Enable it in System Settings."
+                }
+                return
+            }
+
+            AVCaptureDevice.requestAccess(for: .audio) { [weak self] micGranted in
+                DispatchQueue.main.async {
+                    if micGranted {
+                        self?.startListening()
+                    } else {
+                        self?.errorMessage = "Microphone permission denied. Enable it in System Settings."
+                    }
+                }
+            }
+        }
+    }
+
     func startListening() {
         guard !isListening else { return }
 
-        guard SFSpeechRecognizer.authorizationStatus() == .authorized,
-              AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
-            errorMessage = "Grant Microphone & Speech permissions first."
+        let speechStatus = SFSpeechRecognizer.authorizationStatus()
+        let micStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+
+        if speechStatus == .notDetermined || micStatus == .notDetermined {
+            requestPermissionsAndStartListening()
+            return
+        }
+
+        guard speechStatus == .authorized, micStatus == .authorized else {
+            errorMessage = "Grant Microphone & Speech permissions in System Settings."
             return
         }
 
@@ -652,6 +680,23 @@ class VoiceCommandManager: NSObject, ObservableObject, AVSpeechSynthesizerDelega
             return "Locked Display"
         }
 
+        // 15.5. Remote iPhone Personal Hotspot
+        if phrase.contains("turn on hotspot") || phrase.contains("phone hotspot") || phrase.contains("enable hotspot") || phrase == "hotspot on" {
+            addAssistantReply("Sending HOTSPOT_ON email...")
+            HotspotController.enableAndConnect { [weak self] _, message in
+                self?.addAssistantReply(message)
+            }
+            return "Enabling Hotspot"
+        }
+
+        if phrase.contains("turn off hotspot") || phrase.contains("disable hotspot") || phrase == "hotspot off" {
+            addAssistantReply("Sending HOTSPOT_OFF email...")
+            HotspotController.disableHotspot { [weak self] _, message in
+                self?.addAssistantReply(message)
+            }
+            return "Disabling Hotspot"
+        }
+
         // 16. Spoken AI Question
         if let range = phrase.range(of: "ask pilot ", options: .backwards)
             ?? phrase.range(of: "ask macpilot ", options: .backwards) {
@@ -661,8 +706,31 @@ class VoiceCommandManager: NSObject, ObservableObject, AVSpeechSynthesizerDelega
             return "Asked AI"
         }
 
+        // 16.5. List available commands
+        if phrase.contains("what are my commands") || phrase.contains("list commands") || phrase == "commands" || phrase == "help" {
+            let commandsList = """
+            Here are your MacPilot commands:
+            • Hotspot: "turn on hotspot", "turn off hotspot"
+            • Apps: "open [app]", "quit [app]"
+            • Windows: "snap left", "snap right", "maximize window", "center window"
+            • System: "battery", "wifi", "screenshot", "dark mode", "brightness up/down", "volume up/down", "mute/unmute", "lock screen", "empty trash"
+            • Media & Timers: "play/pause", "next/previous song", "timer [X] min", "study mode"
+            • Memory: "remember that...", "what do you remember", "clear memory"
+            • Clipboard & Math: "clipboard", "summarize clipboard", "calculate [expr]"
+            • Web Search: "search up [query]", "search for [query]", "google [query]"
+            """
+            addAssistantReply(commandsList)
+            return "Listed Commands"
+        }
+
         // 17. Web search
-        if let range = phrase.range(of: "search for ", options: .backwards) {
+        let searchTriggers = [
+            "search up ",
+            "search for ",
+            "google ",
+            "look up "
+        ]
+        if let range = searchTriggers.compactMap({ phrase.range(of: $0, options: .backwards) }).first {
             let query = String(phrase[range.upperBound...]).trimmingCharacters(in: .whitespaces)
             guard !query.isEmpty else { return nil }
             aiBrain.fallbackWebSearch(query: query) { [weak self] answer in
@@ -746,6 +814,14 @@ class VoiceCommandManager: NSObject, ObservableObject, AVSpeechSynthesizerDelega
                 snapFrontmostWindow(mode: "right")
             case "MAXIMIZE":
                 snapFrontmostWindow(mode: "max")
+            case "HOTSPOT_ON":
+                HotspotController.enableAndConnect { [weak self] _, message in
+                    self?.addAssistantReply(message)
+                }
+            case "HOTSPOT_OFF":
+                HotspotController.disableHotspot { [weak self] _, message in
+                    self?.addAssistantReply(message)
+                }
             default:
                 break
             }
